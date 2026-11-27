@@ -1105,8 +1105,37 @@
         return 'https://api.open-meteo.com/v1/forecast' + query;
       }
 
-      function fetchWeather() {
-        var url = buildWeatherUrl();
+      function applyWeatherPayload(responseText) {
+        try {
+          var json = JSON.parse(responseText);
+          var cw = json && json.current_weather ? json.current_weather : null;
+          if (cw && typeof cw.temperature === 'number') {
+            var tomorrowData = null;
+            if (json.daily &&
+                json.daily.temperature_2m_min && json.daily.temperature_2m_min.length >= 2 &&
+                json.daily.temperature_2m_max && json.daily.temperature_2m_max.length >= 2) {
+              tomorrowData = {
+                minC: json.daily.temperature_2m_min[1],
+                maxC: json.daily.temperature_2m_max[1],
+                code: (json.daily.weathercode && json.daily.weathercode.length >= 2) ? json.daily.weathercode[1] : 3
+              };
+            }
+            lastWeather = {
+              tempC: cw.temperature,
+              code: typeof cw.weathercode === 'number' ? cw.weathercode : 3,
+              isDay: cw.is_day === 1,
+              tomorrow: tomorrowData,
+              updatedAt: new Date().getTime()
+            };
+            safeSetStorage(STORAGE_WEATHER_KEY, JSON.stringify(lastWeather));
+            renderWeather(lastWeather, false);
+            return true;
+          }
+        } catch (parseErr) {}
+        return false;
+      }
+
+      function requestWeatherJson(url, onFail) {
         var xhr = new XMLHttpRequest();
         var finished = false;
 
@@ -1114,7 +1143,7 @@
           xhr.open('GET', url, true);
           xhr.timeout = 12000;
         } catch (e) {
-          renderWeather(lastWeather, true);
+          onFail();
           return;
         }
 
@@ -1123,53 +1152,46 @@
           finished = true;
 
           if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              var json = JSON.parse(xhr.responseText);
-              var cw = json && json.current_weather ? json.current_weather : null;
-              if (cw && typeof cw.temperature === 'number') {
-                var tomorrowData = null;
-                if (json.daily &&
-                    json.daily.temperature_2m_min && json.daily.temperature_2m_min.length >= 2 &&
-                    json.daily.temperature_2m_max && json.daily.temperature_2m_max.length >= 2) {
-                  tomorrowData = {
-                    minC: json.daily.temperature_2m_min[1],
-                    maxC: json.daily.temperature_2m_max[1],
-                    code: (json.daily.weathercode && json.daily.weathercode.length >= 2) ? json.daily.weathercode[1] : 3
-                  };
-                }
-                lastWeather = {
-                  tempC: cw.temperature,
-                  code: typeof cw.weathercode === 'number' ? cw.weathercode : 3,
-                  isDay: cw.is_day === 1,
-                  tomorrow: tomorrowData,
-                  updatedAt: new Date().getTime()
-                };
-                safeSetStorage(STORAGE_WEATHER_KEY, JSON.stringify(lastWeather));
-                renderWeather(lastWeather, false);
-                return;
-              }
-            } catch (parseErr) {}
+            if (applyWeatherPayload(xhr.responseText)) {
+              return;
+            }
           }
-          renderWeather(lastWeather, true);
+          onFail();
         };
 
         xhr.onerror = function () {
           if (finished) return;
           finished = true;
-          renderWeather(lastWeather, true);
+          onFail();
         };
 
         xhr.ontimeout = function () {
           if (finished) return;
           finished = true;
-          renderWeather(lastWeather, true);
+          onFail();
         };
 
         try {
           xhr.send();
         } catch (sendErr) {
-          renderWeather(lastWeather, true);
+          onFail();
         }
+      }
+
+      function fetchWeather() {
+        var hasCustomProxy = settings.proxyUrl && settings.proxyUrl.replace(/\s+/g, '') !== '';
+        var primaryUrl = buildWeatherUrl();
+
+        requestWeatherJson(primaryUrl, function () {
+          if (hasCustomProxy) {
+            renderWeather(lastWeather, true);
+            return;
+          }
+          var fallbackUrl = './weather.json?t=' + new Date().getTime();
+          requestWeatherJson(fallbackUrl, function () {
+            renderWeather(lastWeather, true);
+          });
+        });
       }
 
       // UI & Settings Modal

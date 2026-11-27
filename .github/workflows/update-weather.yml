@@ -1,0 +1,34 @@
+name: Update Weather JSON
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-weather:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch Open-Meteo weather for Concon, Valparaiso
+        run: |
+          curl -fsSL "https://api.open-meteo.com/v1/forecast?latitude=-32.9247&longitude=-71.5194&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto" -o weather.json.tmp
+          python3 -c "import json; d = json.load(open('weather.json.tmp')); assert 'current_weather' in d and 'daily' in d"
+          mv weather.json.tmp weather.json
+
+      - name: Commit and push weather.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add weather.json
+          if git diff --cached --quiet; then
+            echo "No changes in weather.json"
+          else
+            git commit -m "chore: update weather.json"
+            git push
+          fi
