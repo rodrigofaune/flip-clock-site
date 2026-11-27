@@ -28,8 +28,8 @@ class FlipClockHandler(http.server.SimpleHTTPRequestHandler):
 
     def handle_weather_proxy(self, query_string):
         params = urllib.parse.parse_qs(query_string)
-        lat = params.get("latitude", ["-33.4489"])[0]
-        lon = params.get("longitude", ["-70.6693"])[0]
+        lat = params.get("latitude", ["-32.9247"])[0]
+        lon = params.get("longitude", ["-71.5194"])[0]
 
         upstream_url = (
             "https://api.open-meteo.com/v1/forecast"
