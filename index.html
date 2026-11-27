@@ -34,6 +34,14 @@
       opacity: 0.42;
     }
 
+    body.standalone .top-bar {
+      top: 28px;
+    }
+
+    body.clean-mode .controls-bar {
+      display: none;
+    }
+
     .app-container {
       position: relative;
       width: 100%;
@@ -674,6 +682,33 @@
         margin: 12px 0;
       }
     }
+
+    @media screen and (min-width: 960px) and (min-height: 680px) {
+      .flip-unit {
+        width: 300px;
+        height: 344px;
+      }
+      .digit-text {
+        height: 344px;
+        line-height: 344px;
+        font-size: 236px;
+      }
+      .card-bottom .digit-text {
+        top: -172px;
+      }
+      .flip-unit.seconds-unit {
+        width: 132px;
+        height: 168px;
+      }
+      .seconds-unit .digit-text {
+        height: 168px;
+        line-height: 168px;
+        font-size: 104px;
+      }
+      .seconds-unit .card-bottom .digit-text {
+        top: -84px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -681,6 +716,7 @@
     <div class="top-bar">
       <div id="dateBar" class="date-bar">--</div>
       <div class="controls-bar">
+        <button id="btnFullscreen" class="icon-btn" type="button" title="Pantalla completa">Pantalla</button>
         <button id="btnDim" class="icon-btn" type="button" title="Modo noche">Noche</button>
         <button id="btnRefreshWeather" class="icon-btn" type="button" title="Actualizar clima">Clima</button>
         <button id="btnSettings" class="icon-btn" type="button" title="Configuración">Ajustes</button>
@@ -798,6 +834,30 @@
       <div class="modal-actions">
         <button id="btnCancelSettings" class="btn-secondary" type="button">Cancelar</button>
         <button id="btnSaveSettings" class="btn-primary" type="button">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS Fullscreen Guide Modal -->
+  <div id="fullscreenModal" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">Pantalla completa en iPad</div>
+        <button id="btnCloseFsModal" class="btn-secondary" type="button">Cerrar</button>
+      </div>
+      <p style="font-size: 14px; line-height: 1.55; color: #d0d3dc; margin-bottom: 12px;">
+        Safari en iOS 9.3.5 no permite ocultar la barra de direcciones desde un botón web. Para usarlo a pantalla completa real:
+      </p>
+      <ol style="font-size: 14px; line-height: 1.6; color: #f0f1f5; padding-left: 20px; margin-bottom: 14px;">
+        <li>Toca el ícono <strong>Compartir</strong> (cuadro con flecha arriba) en la barra de Safari.</li>
+        <li>Elige <strong>Agregar a pantalla de inicio</strong>.</li>
+        <li>Abre la app desde el nuevo ícono en tu escritorio.</li>
+      </ol>
+      <p style="font-size: 12px; color: #8e929b; line-height: 1.4;">
+        También puedes activar el modo limpio para ocultar los botones superiores mientras miras el reloj (toca la pantalla para volver a verlos).
+      </p>
+      <div class="modal-actions">
+        <button id="btnCleanMode" class="btn-primary" type="button">Ocultar botones</button>
       </div>
     </div>
   </div>
@@ -1196,15 +1256,43 @@
 
       // UI & Settings Modal
       var modalTempSettings = { use24h: true, unit: 'C' };
+      var isStandalone = window.navigator && window.navigator.standalone === true;
+      var isCleanMode = false;
 
-      function applyDimMode() {
-        if (settings.dimmed) {
-          document.body.className = 'dimmed';
-          document.getElementById('btnDim').textContent = 'Normal';
-        } else {
-          document.body.className = '';
-          document.getElementById('btnDim').textContent = 'Noche';
+      function applyBodyClasses() {
+        var classes = [];
+        if (settings.dimmed) classes.push('dimmed');
+        if (isStandalone) classes.push('standalone');
+        if (isCleanMode) classes.push('clean-mode');
+        document.body.className = classes.join(' ');
+        document.getElementById('btnDim').textContent = settings.dimmed ? 'Normal' : 'Noche';
+      }
+
+      function toggleFullscreen() {
+        var docEl = document.documentElement;
+        var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (fsEl) {
+          if (document.exitFullscreen) {
+            document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+          return;
         }
+        if (docEl.requestFullscreen) {
+          docEl.requestFullscreen();
+          return;
+        }
+        if (docEl.webkitRequestFullscreen) {
+          docEl.webkitRequestFullscreen();
+          return;
+        }
+        if (isStandalone) {
+          isCleanMode = !isCleanMode;
+          applyBodyClasses();
+          return;
+        }
+        document.getElementById('fullscreenModal').className = 'modal-overlay open';
       }
 
       function syncModalSegmentUI() {
@@ -1232,9 +1320,35 @@
       }
 
       function bindEvents() {
+        document.getElementById('btnFullscreen').onclick = function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          toggleFullscreen();
+        };
+
+        document.getElementById('btnCloseFsModal').onclick = function () {
+          document.getElementById('fullscreenModal').className = 'modal-overlay';
+        };
+
+        document.getElementById('btnCleanMode').onclick = function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          document.getElementById('fullscreenModal').className = 'modal-overlay';
+          isCleanMode = true;
+          applyBodyClasses();
+        };
+
+        document.querySelector('.app-container').onclick = function (e) {
+          if (!isCleanMode) return;
+          var target = e ? e.target : null;
+          if (target && target.tagName && target.tagName.toLowerCase() === 'button') {
+            return;
+          }
+          isCleanMode = false;
+          applyBodyClasses();
+        };
+
         document.getElementById('btnDim').onclick = function () {
           settings.dimmed = !settings.dimmed;
-          applyDimMode();
+          applyBodyClasses();
           saveSettings();
         };
 
@@ -1303,7 +1417,7 @@
 
       // Initialize
       loadSettings();
-      applyDimMode();
+      applyBodyClasses();
       loadCachedWeather();
       bindEvents();
       tickClock(true);
