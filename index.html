@@ -31,7 +31,11 @@
     body.dimmed .clock-stage,
     body.dimmed .weather-bar,
     body.dimmed .date-bar {
-      opacity: 0.42;
+      opacity: 0.04;
+    }
+
+    body.dimmed .app-container {
+      background: #000;
     }
 
     body.standalone .top-bar {
@@ -315,11 +319,11 @@
 
     /* Weather Bar */
     .weather-bar {
-      margin-top: 34px;
-      padding: 14px 26px;
+      margin-top: 32px;
+      padding: 20px 32px;
       background-color: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
+      border-radius: 20px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -332,9 +336,9 @@
     }
 
     .weather-icon {
-      width: 42px;
-      height: 42px;
-      margin-right: 16px;
+      width: 56px;
+      height: 56px;
+      margin-right: 18px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -344,10 +348,11 @@
     }
 
     .weather-temp {
-      font-size: 36px;
+      font-size: 54px;
       font-weight: 600;
       color: #f0f1f5;
-      margin-right: 18px;
+      margin-right: 20px;
+      line-height: 1;
     }
 
     .weather-details {
@@ -358,19 +363,25 @@
     }
 
     .weather-desc {
-      font-size: 18px;
+      font-size: 23px;
       font-weight: 500;
       color: #d0d3dc;
     }
 
     .weather-meta {
-      font-size: 12px;
+      font-size: 14px;
       color: #797e8a;
-      margin-top: 3px;
+      margin-top: 4px;
     }
 
     .weather-meta.stale {
       color: #c28e42;
+    }
+
+    .weather-wind {
+      font-size: 15px;
+      color: #b0b5c0;
+      margin-top: 3px;
     }
 
     .weather-today {
@@ -382,9 +393,9 @@
 
     .weather-divider {
       width: 1px;
-      height: 44px;
-      background-color: rgba(255, 255, 255, 0.12);
-      margin: 0 24px;
+      height: 64px;
+      background-color: rgba(255, 255, 255, 0.14);
+      margin: 0 28px;
     }
 
     .weather-tomorrow {
@@ -395,9 +406,9 @@
     }
 
     .weather-tomorrow-icon {
-      width: 32px;
-      height: 32px;
-      margin-right: 12px;
+      width: 48px;
+      height: 48px;
+      margin-right: 16px;
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -414,23 +425,24 @@
     }
 
     .weather-tomorrow-label {
-      font-size: 11px;
+      font-size: 14px;
       font-weight: 600;
-      letter-spacing: 1px;
+      letter-spacing: 1.4px;
       text-transform: uppercase;
-      color: #797e8a;
+      color: #8e929b;
     }
 
     .weather-tomorrow-temps {
-      font-size: 18px;
-      font-weight: 600;
+      font-size: 40px;
+      font-weight: 700;
       color: #e8e8ec;
       margin-top: 2px;
+      line-height: 1.1;
     }
 
     .weather-tomorrow-temps .temp-min {
       color: #7cb3f5;
-      font-weight: 500;
+      font-weight: 600;
     }
 
     .weather-tomorrow-temps .temp-max {
@@ -438,9 +450,9 @@
     }
 
     .weather-tomorrow-desc {
-      font-size: 12px;
-      color: #9ea3ae;
-      margin-top: 2px;
+      font-size: 16px;
+      color: #b0b5c0;
+      margin-top: 3px;
     }
 
     /* Settings Modal */
@@ -633,6 +645,21 @@
       .clock-separator {
         font-size: 100px;
       }
+      .weather-bar {
+        padding: 16px 22px;
+      }
+      .weather-temp {
+        font-size: 44px;
+      }
+      .weather-desc {
+        font-size: 20px;
+      }
+      .weather-divider {
+        margin: 0 18px;
+      }
+      .weather-tomorrow-temps {
+        font-size: 42px;
+      }
     }
 
     @media screen and (max-width: 620px) {
@@ -668,6 +695,9 @@
         font-size: 14px;
       }
       .weather-temp {
+        font-size: 36px;
+      }
+      .weather-tomorrow-temps {
         font-size: 28px;
       }
       .weather-bar {
@@ -761,6 +791,7 @@
         <div class="weather-details">
           <div id="weatherDesc" class="weather-desc">Cargando clima...</div>
           <div id="weatherMeta" class="weather-meta">Sin datos aún</div>
+          <div id="weatherWind" class="weather-wind">Viento no disponible</div>
         </div>
       </div>
       <div class="weather-divider"></div>
@@ -888,6 +919,7 @@
       };
 
       var lastWeather = null;
+      var nextNightTransitionAt = null;
       var currentDigits = { h: null, m: null, s: null };
       var flipTimers = { h: null, m: null, s: null };
 
@@ -946,6 +978,36 @@
         return num < 10 ? '0' + num : String(num);
       }
 
+      function isNightScheduleActive(now) {
+        var minutes = now.getHours() * 60 + now.getMinutes();
+        return minutes >= 22 * 60 + 30 || minutes < 7 * 60 + 30;
+      }
+
+      function scheduleNextNightTransition(now, nightIsActive) {
+        var transition = new Date(now.getTime());
+        if (nightIsActive) {
+          transition.setHours(7, 30, 0, 0);
+        } else {
+          transition.setHours(22, 30, 0, 0);
+        }
+        if (transition.getTime() <= now.getTime()) {
+          transition.setDate(transition.getDate() + 1);
+        }
+        nextNightTransitionAt = transition.getTime();
+      }
+
+      function updateAutomaticNightMode(now) {
+        if (now.getTime() < nextNightTransitionAt) return;
+
+        var scheduledMode = isNightScheduleActive(now);
+        if (settings.dimmed !== scheduledMode) {
+          settings.dimmed = scheduledMode;
+          applyBodyClasses();
+          saveSettings();
+        }
+        scheduleNextNightTransition(now, scheduledMode);
+      }
+
       // Flip card updater
       function updateFlipUnit(key, unitId, ids, newVal, immediate) {
         if (currentDigits[key] === newVal) {
@@ -994,6 +1056,7 @@
 
       function tickClock(immediate) {
         var now = new Date();
+        updateAutomaticNightMode(now);
         var hours = now.getHours();
         var minutes = now.getMinutes();
         var seconds = now.getSeconds();
@@ -1109,26 +1172,31 @@
         var tempEl = document.getElementById('weatherTemp');
         var descEl = document.getElementById('weatherDesc');
         var metaEl = document.getElementById('weatherMeta');
+        var windEl = document.getElementById('weatherWind');
         var tmrIconEl = document.getElementById('tomorrowIcon');
         var tmrTempsEl = document.getElementById('tomorrowTemps');
         var tmrDescEl = document.getElementById('tomorrowDesc');
 
         if (!data) {
-          iconEl.innerHTML = getWeatherSvg('cloud', 38);
+          iconEl.innerHTML = getWeatherSvg('cloud', 52);
           tempEl.textContent = '--°';
           descEl.textContent = 'Clima no disponible';
           metaEl.textContent = 'Sin conexión (reloj autónomo activo)';
           metaEl.className = 'weather-meta stale';
-          tmrIconEl.innerHTML = getWeatherSvg('cloud', 28);
+          windEl.textContent = 'Viento no disponible';
+          tmrIconEl.innerHTML = getWeatherSvg('cloud', 44);
           tmrTempsEl.textContent = '--° / --°';
           tmrDescEl.textContent = '--';
           return;
         }
 
         var info = getWeatherInfo(data.code, data.isDay);
-        iconEl.innerHTML = getWeatherSvg(info.icon, 38);
+        iconEl.innerHTML = getWeatherSvg(info.icon, 52);
         tempEl.textContent = formatTemp(data.tempC);
         descEl.textContent = info.text;
+        windEl.textContent = typeof data.windKmh === 'number'
+          ? 'Viento ' + Math.round(data.windKmh) + ' km/h'
+          : 'Viento no disponible';
 
         var metaText = settings.cityName + ' • Act. ' + formatTimeShort(data.updatedAt);
         if (isStale) {
@@ -1141,11 +1209,11 @@
 
         if (data.tomorrow && typeof data.tomorrow.minC === 'number' && typeof data.tomorrow.maxC === 'number') {
           var tmrInfo = getWeatherInfo(data.tomorrow.code, true);
-          tmrIconEl.innerHTML = getWeatherSvg(tmrInfo.icon, 28);
+          tmrIconEl.innerHTML = getWeatherSvg(tmrInfo.icon, 44);
           tmrTempsEl.innerHTML = '<span class="temp-min">' + formatTempNum(data.tomorrow.minC) + '</span> / <span class="temp-max">' + formatTempNum(data.tomorrow.maxC) + '</span>';
           tmrDescEl.textContent = tmrInfo.text;
         } else {
-          tmrIconEl.innerHTML = getWeatherSvg('cloud', 28);
+          tmrIconEl.innerHTML = getWeatherSvg('cloud', 44);
           tmrTempsEl.textContent = '--° / --°';
           tmrDescEl.textContent = 'Sin pronóstico';
         }
@@ -1182,6 +1250,7 @@
             }
             lastWeather = {
               tempC: cw.temperature,
+              windKmh: typeof cw.windspeed === 'number' ? cw.windspeed : null,
               code: typeof cw.weathercode === 'number' ? cw.weathercode : 3,
               isDay: cw.is_day === 1,
               tomorrow: tomorrowData,
@@ -1417,6 +1486,9 @@
 
       // Initialize
       loadSettings();
+      var startupTime = new Date();
+      settings.dimmed = isNightScheduleActive(startupTime);
+      scheduleNextNightTransition(startupTime, settings.dimmed);
       applyBodyClasses();
       loadCachedWeather();
       bindEvents();

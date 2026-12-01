@@ -7,8 +7,8 @@ Reloj de escritorio / velador tipo **flip clock** autocontenido en un único `in
 - **JavaScript 100% ES5**: `var`, `function() {}`, `setInterval`, `XMLHttpRequest` (sin `fetch`, `const`/`let`, arrow functions ni sintaxis ES6+).
 - **CSS compatible con WebKit de iOS 9**: prefijos `-webkit-`, sin CSS Grid ni CSS custom properties.
 - **Reloj autónomo**: sigue funcionando normalmente aunque falle la red o la API de clima.
-- **Clima con Open-Meteo**: actualización cada 20 minutos, caché en `localStorage` (con manejo seguro de excepciones) y soporte opcional de proxy HTTP local.
-- **Modo velador**: formato 12h/24h, °C/°F, modo Noche (atenuado) y soporte para *Agregar a pantalla de inicio* a pantalla completa.
+- **Clima con Open-Meteo**: temperatura actual, viento en km/h y pronóstico para mañana; actualización cada 20 minutos, caché en `localStorage` (con manejo seguro de excepciones) y soporte opcional de proxy HTTP local.
+- **Modo velador**: formato 12h/24h, °C/°F y modo Noche (pantalla casi negra) automático entre las 22:30 y las 7:30, según la hora local, con opción de anulación manual hasta el siguiente cambio programado.
 
 ## Despliegue
 
