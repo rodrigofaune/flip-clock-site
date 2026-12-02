@@ -831,6 +831,16 @@
       </div>
 
       <div class="field-group">
+        <label class="field-label" for="inputDimStartTime">Opacar la pantalla desde</label>
+        <input id="inputDimStartTime" class="field-input" type="time" value="22:30">
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="inputDimEndTime">Volver al brillo normal a</label>
+        <input id="inputDimEndTime" class="field-input" type="time" value="07:30">
+      </div>
+
+      <div class="field-group">
         <div class="hint-text">
           El clima de Concón se actualiza mediante GitHub Actions. Este dispositivo solo muestra el archivo publicado; no consulta Open-Meteo.
         </div>
@@ -887,6 +897,8 @@
       var settings = {
         use24h: true,
         unit: 'C',
+        dimStartTime: '22:30',
+        dimEndTime: '07:30',
         dimmed: false
       };
 
@@ -920,6 +932,12 @@
           var parsed = JSON.parse(raw);
           if (typeof parsed.use24h === 'boolean') settings.use24h = parsed.use24h;
           if (parsed.unit === 'C' || parsed.unit === 'F') settings.unit = parsed.unit;
+          if (isValidTime(parsed.dimStartTime)) settings.dimStartTime = parsed.dimStartTime;
+          if (isValidTime(parsed.dimEndTime)) settings.dimEndTime = parsed.dimEndTime;
+          if (settings.dimStartTime === settings.dimEndTime) {
+            settings.dimStartTime = '22:30';
+            settings.dimEndTime = '07:30';
+          }
           if (typeof parsed.dimmed === 'boolean') settings.dimmed = parsed.dimmed;
         } catch (e) {}
       }
@@ -946,18 +964,27 @@
         return num < 10 ? '0' + num : String(num);
       }
 
+      function isValidTime(value) {
+        return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+      }
+
+      function timeToMinutes(value) {
+        var parts = value.split(':');
+        return Number(parts[0]) * 60 + Number(parts[1]);
+      }
+
       function isNightScheduleActive(now) {
         var minutes = now.getHours() * 60 + now.getMinutes();
-        return minutes >= 22 * 60 + 30 || minutes < 7 * 60 + 30;
+        var start = timeToMinutes(settings.dimStartTime);
+        var end = timeToMinutes(settings.dimEndTime);
+        if (start < end) return minutes >= start && minutes < end;
+        return minutes >= start || minutes < end;
       }
 
       function scheduleNextNightTransition(now, nightIsActive) {
         var transition = new Date(now.getTime());
-        if (nightIsActive) {
-          transition.setHours(7, 30, 0, 0);
-        } else {
-          transition.setHours(22, 30, 0, 0);
-        }
+        var transitionTime = timeToMinutes(nightIsActive ? settings.dimEndTime : settings.dimStartTime);
+        transition.setHours(Math.floor(transitionTime / 60), transitionTime % 60, 0, 0);
         if (transition.getTime() <= now.getTime()) {
           transition.setDate(transition.getDate() + 1);
         }
@@ -1341,6 +1368,8 @@
         modalTempSettings.unit = settings.unit;
         syncModalSegmentUI();
 
+        document.getElementById('inputDimStartTime').value = settings.dimStartTime;
+        document.getElementById('inputDimEndTime').value = settings.dimEndTime;
         document.getElementById('settingsModal').className = 'modal-overlay open';
       }
 
@@ -1408,8 +1437,21 @@
         };
 
         document.getElementById('btnSaveSettings').onclick = function () {
+          var dimStartTime = document.getElementById('inputDimStartTime').value;
+          var dimEndTime = document.getElementById('inputDimEndTime').value;
+          if (!isValidTime(dimStartTime) || !isValidTime(dimEndTime) || dimStartTime === dimEndTime) {
+            window.alert('Elige dos horas válidas y distintas para el modo nocturno.');
+            return;
+          }
+
           settings.use24h = modalTempSettings.use24h;
           settings.unit = modalTempSettings.unit;
+          settings.dimStartTime = dimStartTime;
+          settings.dimEndTime = dimEndTime;
+          var now = new Date();
+          settings.dimmed = isNightScheduleActive(now);
+          scheduleNextNightTransition(now, settings.dimmed);
+          applyBodyClasses();
 
           saveSettings();
           closeModal();
