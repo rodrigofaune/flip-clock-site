@@ -2,11 +2,15 @@ name: Update Weather JSON
 
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: update-weather
+  cancel-in-progress: false
 
 jobs:
   update-weather:
@@ -17,8 +21,38 @@ jobs:
 
       - name: Fetch Open-Meteo weather for Concon, Valparaiso
         run: |
-          curl -fsSL "https://api.open-meteo.com/v1/forecast?latitude=-32.9247&longitude=-71.5194&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto" -o weather.json.tmp
-          python3 -c "import json; d = json.load(open('weather.json.tmp')); assert 'current_weather' in d and 'daily' in d"
+          curl --retry 3 --retry-all-errors --connect-timeout 15 --max-time 60 \
+            -H "Cache-Control: no-cache" \
+            -fsSL "https://api.open-meteo.com/v1/forecast?latitude=-32.9247&longitude=-71.5194&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto&_=$(date +%s)" \
+            -o weather.json.tmp
+          python3 - <<'PY'
+          import datetime
+          import json
+
+          with open("weather.json.tmp", encoding="utf-8") as weather_file:
+              data = json.load(weather_file)
+
+          current = data.get("current_weather", {})
+          daily = data.get("daily", {})
+          required_daily = ("time", "weathercode", "temperature_2m_max", "temperature_2m_min")
+          if not isinstance(current.get("temperature"), (int, float)) or not isinstance(current.get("time"), str):
+              raise ValueError("Open-Meteo response has no valid current weather")
+          if any(not isinstance(daily.get(key), list) or len(daily[key]) < 2 for key in required_daily):
+              raise ValueError("Open-Meteo response has no two-day forecast")
+
+          offset = data.get("utc_offset_seconds")
+          if not isinstance(offset, int):
+              raise ValueError("Open-Meteo response has no UTC offset")
+          observed_at = datetime.datetime.strptime(current["time"], "%Y-%m-%dT%H:%M")
+          observed_at = observed_at.replace(
+              tzinfo=datetime.timezone(datetime.timedelta(seconds=offset))
+          ).astimezone(datetime.timezone.utc)
+          age = datetime.datetime.now(datetime.timezone.utc) - observed_at
+          if age < datetime.timedelta(minutes=-5) or age > datetime.timedelta(hours=1):
+              raise ValueError("Open-Meteo current weather is stale: {}".format(current["time"]))
+
+          print("Validated weather observation at {}".format(current["time"]))
+          PY
           mv weather.json.tmp weather.json
 
       - name: Commit and push weather.json if changed

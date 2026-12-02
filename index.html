@@ -831,34 +831,8 @@
       </div>
 
       <div class="field-group">
-        <label class="field-label" for="cityPreset">Ciudad rápida</label>
-        <select id="cityPreset" class="field-select">
-          <option value="">-- Personalizada --</option>
-          <option value="-32.9247,-71.5194,Concón, Valparaíso">Concón, Valparaíso, Chile</option>
-          <option value="-33.4489,-70.6693,Santiago">Santiago, Chile</option>
-          <option value="-34.6037,-58.3816,Buenos Aires">Buenos Aires, Argentina</option>
-          <option value="40.4168,-3.7038,Madrid">Madrid, España</option>
-          <option value="19.4326,-99.1332,Ciudad de México">Ciudad de México</option>
-          <option value="4.7110,-74.0721,Bogotá">Bogotá, Colombia</option>
-          <option value="-12.0464,-77.0428,Lima">Lima, Perú</option>
-          <option value="40.7128,-74.0060,Nueva York">Nueva York, EE.UU.</option>
-        </select>
-      </div>
-
-      <div class="field-group">
-        <label class="field-label">Nombre y coordenadas (Latitud / Longitud)</label>
-        <input id="inputCityName" class="field-input" type="text" placeholder="Nombre de ciudad" style="margin-bottom: 8px;">
-        <div class="field-row">
-          <input id="inputLat" class="field-input" type="text" placeholder="Latitud (ej. -33.4489)">
-          <input id="inputLon" class="field-input" type="text" placeholder="Longitud (ej. -70.6693)">
-        </div>
-      </div>
-
-      <div class="field-group">
-        <label class="field-label" for="inputProxyUrl">Endpoint / Proxy local opcional (HTTP)</label>
-        <input id="inputProxyUrl" class="field-input" type="text" placeholder="Ej: /api/weather o http://192.168.1.50:8080/api/weather">
         <div class="hint-text">
-          Déjalo vacío para usar Open-Meteo directo (HTTPS). Si iOS 9.3.5 bloquea TLS, usa el servidor puente local y escribe /api/weather.
+          El clima de Concón se actualiza mediante GitHub Actions. Este dispositivo solo muestra el archivo publicado; no consulta Open-Meteo.
         </div>
       </div>
 
@@ -898,6 +872,8 @@
       var STORAGE_SETTINGS_KEY = 'flipclock_settings_v1';
       var STORAGE_WEATHER_KEY = 'flipclock_weather_v1';
       var WEATHER_INTERVAL_MS = 20 * 60 * 1000; // 20 minutos
+      var WEATHER_MAX_AGE_MS = 60 * 60 * 1000;
+      var WEATHER_LOCATION_NAME = 'Concón, Valparaíso';
 
       var DAYS_ES = [
         'Domingo', 'Lunes', 'Martes', 'Miércoles',
@@ -911,10 +887,6 @@
       var settings = {
         use24h: true,
         unit: 'C',
-        cityName: 'Concón, Valparaíso',
-        lat: '-32.9247',
-        lon: '-71.5194',
-        proxyUrl: '',
         dimmed: false
       };
 
@@ -948,10 +920,6 @@
           var parsed = JSON.parse(raw);
           if (typeof parsed.use24h === 'boolean') settings.use24h = parsed.use24h;
           if (parsed.unit === 'C' || parsed.unit === 'F') settings.unit = parsed.unit;
-          if (parsed.cityName) settings.cityName = String(parsed.cityName);
-          if (parsed.lat) settings.lat = String(parsed.lat);
-          if (parsed.lon) settings.lon = String(parsed.lon);
-          if (typeof parsed.proxyUrl === 'string') settings.proxyUrl = parsed.proxyUrl;
           if (typeof parsed.dimmed === 'boolean') settings.dimmed = parsed.dimmed;
         } catch (e) {}
       }
@@ -1163,8 +1131,28 @@
       }
 
       function formatTimeShort(ts) {
+        if (typeof ts !== 'number' || isNaN(ts)) return '--:--';
         var d = new Date(ts);
         return padZero(d.getHours()) + ':' + padZero(d.getMinutes());
+      }
+
+      function isWeatherStale(data) {
+        if (!data || typeof data.updatedAt !== 'number') return true;
+        var age = new Date().getTime() - data.updatedAt;
+        return age < -5 * 60 * 1000 || age > WEATHER_MAX_AGE_MS;
+      }
+
+      function parseWeatherTimestamp(json) {
+        var current = json && json.current_weather;
+        var match = current && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(current.time);
+        if (!match || typeof json.utc_offset_seconds !== 'number') return null;
+        return Date.UTC(
+          Number(match[1]),
+          Number(match[2]) - 1,
+          Number(match[3]),
+          Number(match[4]),
+          Number(match[5])
+        ) - json.utc_offset_seconds * 1000;
       }
 
       function renderWeather(data, isStale) {
@@ -1198,9 +1186,9 @@
           ? 'Viento ' + Math.round(data.windKmh) + ' km/h'
           : 'Viento no disponible';
 
-        var metaText = settings.cityName + ' • Act. ' + formatTimeShort(data.updatedAt);
+        var metaText = WEATHER_LOCATION_NAME + ' • Act. ' + formatTimeShort(data.updatedAt);
         if (isStale) {
-          metaText += ' (caché)';
+          metaText += isWeatherStale(data) ? ' (desactualizado)' : ' (caché)';
           metaEl.className = 'weather-meta stale';
         } else {
           metaEl.className = 'weather-meta';
@@ -1217,20 +1205,6 @@
           tmrTempsEl.textContent = '--° / --°';
           tmrDescEl.textContent = 'Sin pronóstico';
         }
-      }
-
-      function buildWeatherUrl() {
-        var lat = encodeURIComponent(settings.lat);
-        var lon = encodeURIComponent(settings.lon);
-        var query = '?latitude=' + lat + '&longitude=' + lon + '&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto';
-
-        if (settings.proxyUrl && settings.proxyUrl.replace(/\s+/g, '') !== '') {
-          var base = settings.proxyUrl.replace(/\s+/g, '');
-          var sep = base.indexOf('?') === -1 ? '?' : '&';
-          return base + sep + 'latitude=' + lat + '&longitude=' + lon;
-        }
-
-        return 'https://api.open-meteo.com/v1/forecast' + query;
       }
 
       function applyWeatherPayload(responseText) {
@@ -1254,10 +1228,10 @@
               code: typeof cw.weathercode === 'number' ? cw.weathercode : 3,
               isDay: cw.is_day === 1,
               tomorrow: tomorrowData,
-              updatedAt: new Date().getTime()
+              updatedAt: parseWeatherTimestamp(json)
             };
             safeSetStorage(STORAGE_WEATHER_KEY, JSON.stringify(lastWeather));
-            renderWeather(lastWeather, false);
+            renderWeather(lastWeather, isWeatherStale(lastWeather));
             return true;
           }
         } catch (parseErr) {}
@@ -1308,18 +1282,9 @@
       }
 
       function fetchWeather() {
-        var hasCustomProxy = settings.proxyUrl && settings.proxyUrl.replace(/\s+/g, '') !== '';
-        var primaryUrl = buildWeatherUrl();
-
-        requestWeatherJson(primaryUrl, function () {
-          if (hasCustomProxy) {
-            renderWeather(lastWeather, true);
-            return;
-          }
-          var fallbackUrl = './weather.json?t=' + new Date().getTime();
-          requestWeatherJson(fallbackUrl, function () {
-            renderWeather(lastWeather, true);
-          });
+        var weatherUrl = './weather.json?t=' + new Date().getTime();
+        requestWeatherJson(weatherUrl, function () {
+          renderWeather(lastWeather, true);
         });
       }
 
@@ -1376,11 +1341,6 @@
         modalTempSettings.unit = settings.unit;
         syncModalSegmentUI();
 
-        document.getElementById('cityPreset').value = '';
-        document.getElementById('inputCityName').value = settings.cityName;
-        document.getElementById('inputLat').value = settings.lat;
-        document.getElementById('inputLon').value = settings.lon;
-        document.getElementById('inputProxyUrl').value = settings.proxyUrl;
         document.getElementById('settingsModal').className = 'modal-overlay open';
       }
 
@@ -1447,30 +1407,9 @@
           syncModalSegmentUI();
         };
 
-        document.getElementById('cityPreset').onchange = function () {
-          var val = this.value;
-          if (!val) return;
-          var parts = val.split(',');
-          if (parts.length >= 3) {
-            document.getElementById('inputLat').value = parts[0];
-            document.getElementById('inputLon').value = parts[1];
-            document.getElementById('inputCityName').value = parts.slice(2).join(',');
-          }
-        };
-
         document.getElementById('btnSaveSettings').onclick = function () {
           settings.use24h = modalTempSettings.use24h;
           settings.unit = modalTempSettings.unit;
-
-          var cityVal = document.getElementById('inputCityName').value.replace(/^\s+|\s+$/g, '');
-          var latVal = document.getElementById('inputLat').value.replace(/^\s+|\s+$/g, '');
-          var lonVal = document.getElementById('inputLon').value.replace(/^\s+|\s+$/g, '');
-          var proxyVal = document.getElementById('inputProxyUrl').value.replace(/^\s+|\s+$/g, '');
-
-          if (cityVal) settings.cityName = cityVal;
-          if (latVal && !isNaN(parseFloat(latVal))) settings.lat = latVal;
-          if (lonVal && !isNaN(parseFloat(lonVal))) settings.lon = lonVal;
-          settings.proxyUrl = proxyVal;
 
           saveSettings();
           closeModal();
@@ -1478,7 +1417,7 @@
           currentDigits = { h: null, m: null, s: null };
           tickClock(true);
           if (lastWeather) {
-            renderWeather(lastWeather, false);
+            renderWeather(lastWeather, isWeatherStale(lastWeather));
           }
           fetchWeather();
         };
