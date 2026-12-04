@@ -35,7 +35,7 @@ class FlipClockHandler(http.server.SimpleHTTPRequestHandler):
             "https://api.open-meteo.com/v1/forecast"
             f"?latitude={urllib.parse.quote(lat)}"
             f"&longitude={urllib.parse.quote(lon)}"
-            "&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto"
+            "&current_weather=true&hourly=temperature_2m,weathercode,windspeed_10m,is_day&daily=weathercode,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto"
         )
 
         try:
